@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pdfmapgps.geo.CalibrationResult
+import com.pdfmapgps.model.TransformMode
 import com.pdfmapgps.ui.theme.ForestGreen
 import com.pdfmapgps.ui.theme.GpsBlue
 import com.pdfmapgps.ui.theme.Terracotta
@@ -84,11 +85,6 @@ fun MapScreen(
 ) {
     val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val viewportState = rememberPdfViewportState()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    var menuExpanded by remember { mutableStateOf(false) }
-    var pageMenuExpanded by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -121,10 +117,64 @@ fun MapScreen(
         }
     }
 
+    MapScreenContent(
+        state = state,
+        onBack = onBack,
+        onRequestPermission = {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        },
+        onSelectPage = viewModel::selectPage,
+        onToggleSimulatedGps = viewModel::toggleSimulatedGps,
+        onToggleBreadcrumbTrack = viewModel::toggleBreadcrumbTrack,
+        onClearBreadcrumbTrack = viewModel::clearBreadcrumbTrack,
+        onStartPickingCalibrationPoint = viewModel::startPickingCalibrationPoint,
+        onCancelPickingCalibrationPoint = viewModel::cancelPickingCalibrationPoint,
+        onConfirmCalibrationPoint = { nx, ny -> viewModel.confirmCalibrationPoint(nx, ny) },
+        onDeleteCalibrationPoint = viewModel::deleteCalibrationPoint,
+        onClearCalibrationPoints = viewModel::clearCalibrationPoints,
+        onSelectTransformMode = viewModel::setTransformMode,
+        onToggleFollowGps = viewModel::toggleFollowGps,
+        onDisableFollowGps = viewModel::disableFollowGps,
+        onSetCalibrationSheetVisible = viewModel::setCalibrationSheetVisible,
+        onClearSnackbar = viewModel::clearSnackbar
+    )
+}
+
+@Composable
+fun MapScreenContent(
+    state: MapUiState,
+    onBack: () -> Unit = {},
+    onRequestPermission: () -> Unit = {},
+    onSelectPage: (Int) -> Unit = {},
+    onToggleSimulatedGps: () -> Unit = {},
+    onToggleBreadcrumbTrack: () -> Unit = {},
+    onClearBreadcrumbTrack: () -> Unit = {},
+    onStartPickingCalibrationPoint: () -> Unit = {},
+    onCancelPickingCalibrationPoint: () -> Unit = {},
+    onConfirmCalibrationPoint: (Double, Double) -> Unit = { _, _ -> },
+    onDeleteCalibrationPoint: (String) -> Unit = {},
+    onClearCalibrationPoints: () -> Unit = {},
+    onSelectTransformMode: (TransformMode) -> Unit = {},
+    onToggleFollowGps: () -> Unit = {},
+    onDisableFollowGps: () -> Unit = {},
+    onSetCalibrationSheetVisible: (Boolean) -> Unit = {},
+    onClearSnackbar: () -> Unit = {},
+    viewportState: PdfViewportState = rememberPdfViewportState()
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var menuExpanded by remember { mutableStateOf(false) }
+    var pageMenuExpanded by remember { mutableStateOf(false) }
+
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
-        viewModel.clearSnackbar()
+        onClearSnackbar()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -132,7 +182,7 @@ fun MapScreen(
         when {
             state.renderedPage != null -> {
                 PdfMapCanvas(
-                    renderedPage = state.renderedPage!!,
+                    renderedPage = state.renderedPage,
                     viewportState = viewportState,
                     calibrationPoints = state.calibrationPoints,
                     userPosition = state.userMapPosition,
@@ -142,7 +192,7 @@ fun MapScreen(
                     showBreadcrumbTrack = state.showBreadcrumbTrack,
                     isPickingCalibrationPoint = state.isPickingCalibrationPoint,
                     isFollowingGps = state.isFollowingGps,
-                    onUserPanInteraction = { viewModel.disableFollowGps() },
+                    onUserPanInteraction = onDisableFollowGps,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -189,7 +239,7 @@ fun MapScreen(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { viewModel.setCalibrationSheetVisible(true) }
+                            .clickable { onSetCalibrationSheetVisible(true) }
                             .padding(vertical = 4.dp)
                     ) {
                         Text(
@@ -225,7 +275,7 @@ fun MapScreen(
                                         },
                                         onClick = {
                                             pageMenuExpanded = false
-                                            viewModel.selectPage(p)
+                                            onSelectPage(p)
                                         }
                                     )
                                 }
@@ -233,7 +283,7 @@ fun MapScreen(
                         }
                     }
 
-                    IconButton(onClick = { viewModel.setCalibrationSheetVisible(true) }) {
+                    IconButton(onClick = { onSetCalibrationSheetVisible(true) }) {
                         Icon(Icons.Default.Tune, contentDescription = "Calibration points")
                     }
 
@@ -257,7 +307,7 @@ fun MapScreen(
                                 },
                                 onClick = {
                                     menuExpanded = false
-                                    viewModel.toggleSimulatedGps()
+                                    onToggleSimulatedGps()
                                 }
                             )
                             DropdownMenuItem(
@@ -272,7 +322,7 @@ fun MapScreen(
                                 },
                                 onClick = {
                                     menuExpanded = false
-                                    viewModel.toggleBreadcrumbTrack()
+                                    onToggleBreadcrumbTrack()
                                 }
                             )
                             if (state.breadcrumbTrack.isNotEmpty()) {
@@ -283,7 +333,7 @@ fun MapScreen(
                                     },
                                     onClick = {
                                         menuExpanded = false
-                                        viewModel.clearBreadcrumbTrack()
+                                        onClearBreadcrumbTrack()
                                     }
                                 )
                             }
@@ -295,15 +345,8 @@ fun MapScreen(
             // Contextual status / guidance pill
             StatusGuidanceBanner(
                 state = state,
-                onRequestPermission = {
-                    permissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                    )
-                },
-                onEnableDemoWalk = { viewModel.toggleSimulatedGps() }
+                onRequestPermission = onRequestPermission,
+                onEnableDemoWalk = onToggleSimulatedGps
             )
         }
 
@@ -338,7 +381,7 @@ fun MapScreen(
 
             SmallFloatingActionButton(
                 onClick = {
-                    viewModel.disableFollowGps()
+                    onDisableFollowGps()
                     viewportState.resetFit()
                 },
                 containerColor = MaterialTheme.colorScheme.surface
@@ -352,7 +395,7 @@ fun MapScreen(
                     if (!state.isFollowingGps && pos != null && pos.isWithinBounds) {
                         viewportState.centerOn(pos.x, pos.y, minZoom = 2.0f)
                     }
-                    viewModel.toggleFollowGps()
+                    onToggleFollowGps()
                 },
                 containerColor = if (state.isFollowingGps) GpsBlue else MaterialTheme.colorScheme.surface,
                 contentColor = if (state.isFollowingGps) Color.White else MaterialTheme.colorScheme.onSurface
@@ -413,7 +456,7 @@ fun MapScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { viewModel.cancelPickingCalibrationPoint() },
+                                onClick = onCancelPickingCalibrationPoint,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("Cancel")
@@ -422,7 +465,7 @@ fun MapScreen(
                                 onClick = {
                                     val target = viewportState.crosshairNormalizedPoint()
                                     if (target != null) {
-                                        viewModel.confirmCalibrationPoint(target.x, target.y)
+                                        onConfirmCalibrationPoint(target.x, target.y)
                                     }
                                 },
                                 enabled = state.currentGps != null,
@@ -445,7 +488,7 @@ fun MapScreen(
                     else -> "Add Calibration Point (#${state.calibrationPoints.size + 1})"
                 }
                 ExtendedFloatingActionButton(
-                    onClick = { viewModel.startPickingCalibrationPoint() },
+                    onClick = onStartPickingCalibrationPoint,
                     containerColor = Terracotta,
                     contentColor = Color.White,
                     icon = { Icon(Icons.Default.AddLocationAlt, contentDescription = null) },
@@ -460,15 +503,15 @@ fun MapScreen(
             points = state.calibrationPoints,
             calibrationResult = state.calibrationResult,
             transformMode = state.transformMode,
-            onDismiss = { viewModel.setCalibrationSheetVisible(false) },
+            onDismiss = { onSetCalibrationSheetVisible(false) },
             onSelectPoint = { pt ->
-                viewModel.disableFollowGps()
-                viewModel.setCalibrationSheetVisible(false)
+                onDisableFollowGps()
+                onSetCalibrationSheetVisible(false)
                 viewportState.centerOn(pt.normX, pt.normY, minZoom = 2.5f)
             },
-            onDeletePoint = { viewModel.deleteCalibrationPoint(it) },
-            onClearAll = { viewModel.clearCalibrationPoints() },
-            onSelectTransformMode = { viewModel.setTransformMode(it) }
+            onDeletePoint = onDeleteCalibrationPoint,
+            onClearAll = onClearCalibrationPoints,
+            onSelectTransformMode = onSelectTransformMode
         )
     }
 }

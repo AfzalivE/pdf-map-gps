@@ -39,6 +39,18 @@ object SampleMapGenerator {
         document.close()
     }
 
+    fun renderSampleBitmap(widthPx: Int = 1224, heightPx: Int = 1584): android.graphics.Bitmap {
+        val bmp = android.graphics.Bitmap.createBitmap(
+            widthPx,
+            heightPx,
+            android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val canvas = Canvas(bmp)
+        canvas.scale(widthPx / 612f, heightPx / 792f)
+        drawParkMap(canvas, 612f, 792f)
+        return bmp
+    }
+
     private fun drawParkMap(canvas: Canvas, w: Float, h: Float) {
         // Warm topographic paper background
         canvas.drawColor(Color.parseColor("#F7F5EC"))

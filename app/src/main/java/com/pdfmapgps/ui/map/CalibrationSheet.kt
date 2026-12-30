@@ -57,13 +57,35 @@ fun CalibrationSheet(
     onSelectTransformMode: (TransformMode) -> Unit
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
-        ) {
+        CalibrationSheetContent(
+            points = points,
+            calibrationResult = calibrationResult,
+            transformMode = transformMode,
+            onSelectPoint = onSelectPoint,
+            onDeletePoint = onDeletePoint,
+            onClearAll = onClearAll,
+            onSelectTransformMode = onSelectTransformMode
+        )
+    }
+}
+
+@Composable
+fun CalibrationSheetContent(
+    points: List<CalibrationPoint>,
+    calibrationResult: CalibrationResult,
+    transformMode: TransformMode,
+    onSelectPoint: (CalibrationPoint) -> Unit,
+    onDeletePoint: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onSelectTransformMode: (TransformMode) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 24.dp)
+    ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -147,7 +169,6 @@ fun CalibrationSheet(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -161,7 +182,8 @@ private fun CalibrationSummaryCard(calibrationResult: CalibrationResult) {
             } else {
                 String.format(Locale.US, "%.2f m/pt", t.metersPerPdfPoint)
             }
-            val northLabel = String.format(Locale.US, "%.0f°", t.northRotationDegrees)
+            val roundedNorth = ((t.northRotationDegrees.roundToInt() % 360) + 360) % 360
+            val northLabel = "${roundedNorth}°"
             val errLabel = if (t.pointCount >= 3) {
                 String.format(Locale.US, "RMSE ±%.1f m", t.rmseMeters)
             } else {

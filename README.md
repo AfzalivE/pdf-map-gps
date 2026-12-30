@@ -2,6 +2,12 @@
 
 A native Android app (Kotlin + Jetpack Compose) that lets you import any 2D PDF map (trail maps, parks, campuses, ski runs, event grounds, or site plans), calibrate it in the field by selecting where you are, and follow your live GPS position directly on the PDF.
 
+## Screenshots
+
+| Map Library | Calibrate ("I Am Here") | Live GPS Tracking | Calibration Fit & Residuals |
+| :---: | :---: | :---: | :---: |
+| ![Map Library](docs/screenshots/01_library.png) | ![Calibration Crosshair](docs/screenshots/02_calibrate_pick.png) | ![Live GPS Tracking](docs/screenshots/03_live_gps_tracking.png) | ![Calibration Sheet](docs/screenshots/04_calibration_sheet.png) |
+
 ## Features
 
 - **Offline 2D PDF Map Viewer**: Import any PDF via Android's document picker (or open directly via *Open with → PDF Map GPS*). Maps are copied into local app storage and rendered at high resolution with smooth pinch-to-zoom, pan, double-tap zoom, and multi-page support.

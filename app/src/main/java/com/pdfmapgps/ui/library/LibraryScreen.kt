@@ -78,6 +78,28 @@ fun LibraryScreen(
     onOpenMap: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LibraryScreenContent(
+        state = state,
+        onRequestImportPdf = onRequestImportPdf,
+        onCreateSampleMap = { viewModel.createSampleMap { doc -> onOpenMap(doc.id) } },
+        onOpenMap = onOpenMap,
+        onRenameMap = viewModel::renameMap,
+        onDeleteMap = viewModel::deleteMap,
+        onClearMessage = viewModel::clearMessage
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreenContent(
+    state: LibraryUiState,
+    onRequestImportPdf: () -> Unit,
+    onCreateSampleMap: () -> Unit,
+    onOpenMap: (String) -> Unit,
+    onRenameMap: (String, String) -> Unit,
+    onDeleteMap: (String) -> Unit,
+    onClearMessage: () -> Unit
+) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     var renameTarget by remember { mutableStateOf<PdfMapDocument?>(null) }
@@ -87,7 +109,7 @@ fun LibraryScreen(
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
-        viewModel.clearMessage()
+        onClearMessage()
     }
 
     Scaffold(
@@ -123,7 +145,7 @@ fun LibraryScreen(
                                 },
                                 onClick = {
                                     topMenuExpanded = false
-                                    viewModel.createSampleMap { doc -> onOpenMap(doc.id) }
+                                    onCreateSampleMap()
                                 }
                             )
                         }
@@ -150,7 +172,7 @@ fun LibraryScreen(
             if (state.maps.isEmpty() && !state.isBusy) {
                 EmptyLibraryView(
                     onImportPdf = onRequestImportPdf,
-                    onCreateSample = { viewModel.createSampleMap { doc -> onOpenMap(doc.id) } }
+                    onCreateSample = onCreateSampleMap
                 )
             } else {
                 LazyColumn(
@@ -205,7 +227,7 @@ fun LibraryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.renameMap(doc.id, text)
+                        onRenameMap(doc.id, text)
                         renameTarget = null
                     },
                     enabled = text.isNotBlank()
@@ -231,7 +253,7 @@ fun LibraryScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.deleteMap(doc.id)
+                        onDeleteMap(doc.id)
                         deleteTarget = null
                     }
                 ) {
