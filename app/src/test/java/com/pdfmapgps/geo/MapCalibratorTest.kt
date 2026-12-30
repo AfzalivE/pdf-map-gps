@@ -169,50 +169,108 @@ class MapCalibratorTest {
     }
 
     @Test
-    fun solvesRubberSheetTpsOnRealQuintaDaRegaleiraMapWithHeldOutLandmarks() {
+    fun solvesPerspectiveHomographyAndObliqueHeadingAndAccuracyEllipse() {
+        val proj = LocalTangentProjection(originLat, originLon)
+        val cx = pageW * 0.5
+        val cy = pageH * 0.5
+
+        // Synthetic 30-degree oblique bird's-eye perspective projection centered at (cx, cy):
+        // Exact Jacobian at origin is diag(2.0, 1.7320508) -> cos(30 deg) = 0.866, plus real perspective convergence
+        val p1 = 0.0003
+        val p2 = 0.0012
+
+        fun synthPersp(id: String, eastM: Double, northM: Double): CalibrationPoint {
+            val ll = proj.fromEnu(eastM, northM)
+            val s = -northM
+            val w = p1 * eastM + p2 * s + 1.0
+            val px = cx + (2.0 * eastM) / w
+            val py = cy + (1.7320508 * s) / w
+            return CalibrationPoint(id, id, px / pageW, py / pageH, ll.latitude, ll.longitude)
+        }
+
+        val pts = listOf(
+            synthPersp("1", -80.0, -70.0),
+            synthPersp("2", 90.0, -60.0),
+            synthPersp("3", 75.0, 85.0),
+            synthPersp("4", -85.0, 75.0)
+        )
+
+        val res = MapCalibrator.solve(pts, pageW, pageH, TransformMode.PERSPECTIVE)
+        assertTrue("Expected Solved, got $res", res is CalibrationResult.Solved)
+        val t = (res as CalibrationResult.Solved).transform
+        assertEquals(TransformMode.PERSPECTIVE, t.effectiveMode)
+        assertEquals(0.0, t.rmseMeters, 1e-3)
+
+        // Verify oblique tilt angle is detected (~30 deg)
+        assertEquals(30.0, t.obliqueTiltDegrees, 3.0)
+
+        // Verify foreshortened accuracy ellipse at origin: minor / major ~= cos(30 deg) = 0.866
+        val ellipse = t.accuracyEllipsePdfPts(10.0, originLat, originLon)
+        assertEquals(0.866, ellipse.minorRadiusPts / ellipse.majorRadiusPts, 0.04)
+
+        // Verify oblique heading push-forward: 45 deg NE on foreshortened map tilts slightly closer to East (> 45 deg)
+        val mapAngle45 = t.trueBearingToMapAngleDegrees(45f, originLat, originLon)
+        assertTrue("Expected oblique 45° bearing to skew > 47° toward horizontal, got $mapAngle45", mapAngle45 > 47f)
+
+        // Verify closed-form inverse round-trip on unseen point
+        val testLl = proj.fromEnu(35.0, -25.0)
+        val mapped = t.gpsToNormalized(testLl.latitude, testLl.longitude)
+        val inv = t.normalizedToGps(mapped.x, mapped.y)
+        assertNotNull(inv)
+        assertEquals(testLl.latitude, inv!!.latitude, 1e-6)
+        assertEquals(testLl.longitude, inv.longitude, 1e-6)
+    }
+
+    @Test
+    fun solvesAllObliqueModesOnRealQuintaDaRegaleiraMapWithHeldOutLandmarks() {
         val regW = 601.44
         val regH = 850.32
         val starter = com.pdfmapgps.data.RegaleiraPreset.starterCalibrationPoints()
 
-        val simRes = MapCalibrator.solve(starter, regW, regH, TransformMode.SIMILARITY)
-        val tpsRes = MapCalibrator.solve(starter, regW, regH, TransformMode.RUBBER_SHEET)
+        val sim = (MapCalibrator.solve(starter, regW, regH, TransformMode.SIMILARITY) as CalibrationResult.Solved).transform
+        val aff = (MapCalibrator.solve(starter, regW, regH, TransformMode.AFFINE) as CalibrationResult.Solved).transform
+        val persp = (MapCalibrator.solve(starter, regW, regH, TransformMode.PERSPECTIVE) as CalibrationResult.Solved).transform
+        val tps = (MapCalibrator.solve(starter, regW, regH, TransformMode.RUBBER_SHEET) as CalibrationResult.Solved).transform
 
-        assertTrue(simRes is CalibrationResult.Solved)
-        assertTrue(tpsRes is CalibrationResult.Solved)
-        val sim = (simRes as CalibrationResult.Solved).transform
-        val tps = (tpsRes as CalibrationResult.Solved).transform
-
+        assertEquals(TransformMode.AFFINE, aff.effectiveMode)
+        assertEquals(TransformMode.PERSPECTIVE, persp.effectiveMode)
         assertEquals(TransformMode.RUBBER_SHEET, tps.effectiveMode)
+
         // Printed compass rose on regaleira_mapa2019.pdf points ~150 deg CW (down-right)
         assertTrue(
-            "Expected North rotation ~150 deg CW, got ${tps.northRotationDegrees}",
-            angularError(tps.northRotationDegrees, 150.0) < 12.0
+            "Expected North rotation ~150 deg CW, got ${aff.northRotationDegrees}",
+            angularError(aff.northRotationDegrees, 150.0) < 12.0
         )
-        // Rubber-Sheet should achieve lower control-point RMSE than rigid similarity
+        // Oblique bird's-eye view has ~20-35 deg effective tilt
         assertTrue(
-            "Expected TPS RMSE (${tps.rmseMeters}m) < Similarity RMSE (${sim.rmseMeters}m)",
-            tps.rmseMeters < sim.rmseMeters
+            "Expected oblique tilt > 15 deg, got ${aff.obliqueTiltDegrees}",
+            aff.obliqueTiltDegrees > 15.0
         )
-        assertTrue("Expected TPS RMSE < 2.0m, got ${tps.rmseMeters}", tps.rmseMeters < 2.0)
+        // Oblique Affine should beat rigid Similarity on Regaleira
+        assertTrue(
+            "Expected Affine RMSE (${aff.rmseMeters}m) < Similarity RMSE (${sim.rmseMeters}m)",
+            aff.rmseMeters < sim.rmseMeters
+        )
 
-        // Check unseen held-out landmarks (Capela, Portal dos Guardiães, Lago da Cascata)
-        val capelaMapped = tps.gpsToNormalized(38.795822, -9.396192)
-        assertEquals(0.560, capelaMapped.x, 0.04)
-        assertEquals(0.695, capelaMapped.y, 0.04)
+        // Check unseen held-out landmarks under recommended Affine mode (Capela, Portal dos Guardiães, Lago da Cascata)
+        val capelaMapped = aff.gpsToNormalized(38.795822, -9.396192)
+        assertEquals(0.560, capelaMapped.x, 0.03)
+        assertEquals(0.695, capelaMapped.y, 0.03)
 
-        val portalMapped = tps.gpsToNormalized(38.794751, -9.396783)
-        assertEquals(0.505, portalMapped.x, 0.04)
-        assertEquals(0.310, portalMapped.y, 0.04)
+        val portalMapped = aff.gpsToNormalized(38.794751, -9.396783)
+        assertEquals(0.505, portalMapped.x, 0.03)
+        assertEquals(0.310, portalMapped.y, 0.03)
 
-        val lagoMapped = tps.gpsToNormalized(38.794823, -9.396226)
-        assertEquals(0.355, lagoMapped.x, 0.04)
-        assertEquals(0.395, lagoMapped.y, 0.04)
+        val lagoMapped = aff.gpsToNormalized(38.794823, -9.396226)
+        assertEquals(0.355, lagoMapped.x, 0.03)
+        assertEquals(0.395, lagoMapped.y, 0.03)
 
-        // Verify Gauss-Newton inverse normalizedToGps round-trip on TPS surface
-        val inv = tps.normalizedToGps(portalMapped.x, portalMapped.y)
-        assertNotNull(inv)
-        assertEquals(38.794751, inv!!.latitude, 1e-5)
-        assertEquals(-9.396783, inv.longitude, 1e-5)
+        // Verify TPS inverse round-trip
+        val portalTps = tps.gpsToNormalized(38.794751, -9.396783)
+        val invTps = tps.normalizedToGps(portalTps.x, portalTps.y)
+        assertNotNull(invTps)
+        assertEquals(38.794751, invTps!!.latitude, 1e-5)
+        assertEquals(-9.396783, invTps.longitude, 1e-5)
     }
 
     private fun angularError(actual: Double, expected: Double): Double {

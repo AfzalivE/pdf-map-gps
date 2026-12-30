@@ -241,7 +241,7 @@ class AppScreenshotTest {
                     calibrationPoints = points,
                     calibrationResult = calResult,
                     userMapPosition = currentPos,
-                    userAccuracyPdfPts = calResult.transform.metersToPdfPoints(12.0),
+                    userAccuracyEllipse = calResult.transform.accuracyEllipsePdfPts(12.0),
                     userHeadingOnMapDegrees = 68f,
                     isFollowingGps = false,
                     showBreadcrumbTrack = true,
@@ -275,7 +275,7 @@ class AppScreenshotTest {
                         calibrationPoints = points,
                         calibrationResult = calResult,
                         userMapPosition = NormalizedPoint(345.0 / 612.0, 215.0 / 792.0),
-                        userAccuracyPdfPts = calResult.transform.metersToPdfPoints(12.0),
+                        userAccuracyEllipse = calResult.transform.accuracyEllipsePdfPts(12.0),
                         userHeadingOnMapDegrees = 68f
                     )
                 )
@@ -322,23 +322,23 @@ class AppScreenshotTest {
             pageHeightPts = 850
         )
         val points = com.pdfmapgps.data.RegaleiraPreset.starterCalibrationPoints()
+        val mode = com.pdfmapgps.data.RegaleiraPreset.RECOMMENDED_MODE
         val doc = PdfMapDocument(
             id = "regaleira",
             name = com.pdfmapgps.data.RegaleiraPreset.NAME,
             fileName = "regaleira.pdf",
             pageCount = 1,
             pageCalibrations = mapOf(
-                0 to PageCalibration(0, points, TransformMode.RUBBER_SHEET)
+                0 to PageCalibration(0, points, mode)
             )
         )
         val calResult = MapCalibrator.solve(
             points = points,
             pageWidthPts = 601.44,
             pageHeightPts = 850.32,
-            requestedMode = TransformMode.RUBBER_SHEET
+            requestedMode = mode
         ) as CalibrationResult.Solved
 
-        // Real GPS walk through Quinta da Regaleira: Entrada -> Palácio -> Capela -> Torre -> Lago da Cascata -> Portal dos Guardiães
         val walkCoords = listOf(
             38.795895 to -9.397324, // Entrada
             38.796102 to -9.396600, // Casa da Renascença
@@ -347,7 +347,7 @@ class AppScreenshotTest {
             38.795605 to -9.396243, // Estufa
             38.795371 to -9.395940, // Torre da Regaleira
             38.794823 to -9.396226, // Lago da Cascata
-            38.794751 to -9.396783  // Portal dos Guardiães (heading toward Poço Iniciático)
+            38.794751 to -9.396783  // Portal dos Guardiães
         )
         val trail = walkCoords.map { (lat, lon) -> calResult.transform.gpsToNormalized(lat, lon) }
         val currentLat = 38.794751
@@ -367,14 +367,14 @@ class AppScreenshotTest {
                     currentGps = GpsFix(
                         latitude = currentLat,
                         longitude = currentLon,
-                        accuracyMeters = 6.0f,
+                        accuracyMeters = 10.0f,
                         bearingDegrees = headingToPocoTrue
                     ),
                     calibrationPoints = points,
-                    transformMode = TransformMode.RUBBER_SHEET,
+                    transformMode = mode,
                     calibrationResult = calResult,
                     userMapPosition = trail.last(),
-                    userAccuracyPdfPts = calResult.transform.metersToPdfPoints(8.0, currentLat, currentLon),
+                    userAccuracyEllipse = calResult.transform.accuracyEllipsePdfPts(12.0, currentLat, currentLon),
                     userHeadingOnMapDegrees = calResult.transform.trueBearingToMapAngleDegrees(
                         headingToPocoTrue,
                         currentLat,

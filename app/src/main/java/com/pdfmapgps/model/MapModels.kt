@@ -43,15 +43,30 @@ data class GpsFix(
  */
 @Serializable
 enum class TransformMode {
-    /** Uniform scale + rotation + translation (2+ points). Preserves aspect ratio & angles. */
+    /** Uniform scale + rotation + translation (2+ points). Best for strict top-down maps. */
     SIMILARITY,
 
-    /** Full 6-DOF affine transform (3+ non-collinear points). Handles slight scan skew. */
+    /** Full 6-DOF affine transform (3+ non-collinear points). Best for parallel oblique / axonometric maps. */
     AFFINE,
 
-    /** Regularized Thin-Plate Spline warp (4+ points). Ideal for illustrated/bird's-eye tourist maps. */
+    /** 8-DOF projective homography (4+ points). Best for perspective-camera bird's-eye maps. */
+    PERSPECTIVE,
+
+    /** Regularized Thin-Plate Spline warp (4+ points). Best for artistically curved/warped maps. */
     RUBBER_SHEET
 }
+
+/**
+ * Projected 2D GPS ground accuracy ellipse in isotropic PDF points.
+ * For top-down maps majorRadiusPts == minorRadiusPts (a circle); for oblique maps the ellipse
+ * is foreshortened and tilted to match the map's viewing angle.
+ */
+data class AccuracyEllipse(
+    val majorRadiusPts: Double,
+    val minorRadiusPts: Double,
+    /** Clockwise rotation of the semi-major axis in degrees from the +X screen axis. */
+    val rotationDegrees: Float
+)
 
 /**
  * A user-placed "I am here" calibration control point binding a spot on a PDF page to a GPS fix.

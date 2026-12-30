@@ -3,6 +3,8 @@ package com.pdfmapgps.ui.map
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -69,6 +71,7 @@ fun CalibrationSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CalibrationSheetContent(
     points: List<CalibrationPoint>,
@@ -121,7 +124,7 @@ fun CalibrationSheetContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -133,9 +136,14 @@ fun CalibrationSheetContent(
                     FilterChip(
                         selected = transformMode == TransformMode.AFFINE,
                         onClick = { onSelectTransformMode(TransformMode.AFFINE) },
-                        label = { Text("Affine") }
+                        label = { Text("Affine (Oblique)") }
                     )
                     if (points.size >= 4) {
+                        FilterChip(
+                            selected = transformMode == TransformMode.PERSPECTIVE,
+                            onClick = { onSelectTransformMode(TransformMode.PERSPECTIVE) },
+                            label = { Text("Perspective") }
+                        )
                         FilterChip(
                             selected = transformMode == TransformMode.RUBBER_SHEET,
                             onClick = { onSelectTransformMode(TransformMode.RUBBER_SHEET) },
@@ -194,6 +202,11 @@ private fun CalibrationSummaryCard(calibrationResult: CalibrationResult) {
             }
             val roundedNorth = ((t.northRotationDegrees.roundToInt() % 360) + 360) % 360
             val northLabel = "${roundedNorth}°"
+            val tiltPart = if (t.obliqueTiltDegrees >= 8.0) {
+                "  •  Tilt ~${t.obliqueTiltDegrees.roundToInt()}°"
+            } else {
+                ""
+            }
             val errLabel = if (t.pointCount >= 3) {
                 String.format(Locale.US, "RMSE ±%.1f m", t.rmseMeters)
             } else {
@@ -201,13 +214,14 @@ private fun CalibrationSummaryCard(calibrationResult: CalibrationResult) {
             }
             val modeLabel = when (t.effectiveMode) {
                 TransformMode.SIMILARITY -> "Similarity"
-                TransformMode.AFFINE -> "Affine"
+                TransformMode.AFFINE -> "Affine · Oblique"
+                TransformMode.PERSPECTIVE -> "Perspective"
                 TransformMode.RUBBER_SHEET -> "Rubber-Sheet"
             }
             Triple(
                 ForestGreen.copy(alpha = 0.12f),
                 "Calibrated ($modeLabel)",
-                "Scale $scaleLabel  •  North $northLabel  •  $errLabel"
+                "Scale $scaleLabel  •  North $northLabel$tiltPart  •  $errLabel"
             )
         }
         is CalibrationResult.SingleAnchor -> Triple(

@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pdfmapgps.data.RenderedPdfPage
 import com.pdfmapgps.data.RenderedPdfTile
+import com.pdfmapgps.model.AccuracyEllipse
 import com.pdfmapgps.model.CalibrationPoint
 import com.pdfmapgps.model.NormalizedPoint
 import com.pdfmapgps.ui.theme.GpsBlue
@@ -191,7 +192,7 @@ fun PdfMapCanvas(
     viewportState: PdfViewportState,
     calibrationPoints: List<CalibrationPoint>,
     userPosition: NormalizedPoint?,
-    userAccuracyPdfPts: Double?,
+    userAccuracyEllipse: AccuracyEllipse?,
     userHeadingOnMapDegrees: Float?,
     breadcrumbTrack: List<NormalizedPoint>,
     showBreadcrumbTrack: Boolean,
@@ -359,18 +360,24 @@ fun PdfMapCanvas(
                 )
             }
 
-            // Draw live GPS position overlay (accuracy halo + heading cone + pulsing dot)
+            // Draw live GPS position overlay (oblique accuracy ellipse + heading cone + pulsing dot)
             if (userPosition != null) {
                 val screenPos = viewportState.normalizedToScreen(userPosition.x, userPosition.y)
                 val screenPxPerPdfPt = drawnW / renderedPage.pageWidthPts.toFloat().coerceAtLeast(1f)
-                val accuracyPx = ((userAccuracyPdfPts ?: 0.0).toFloat() * screenPxPerPdfPt)
-                    .coerceIn(0f, min(size.width, size.height) * 0.45f)
+                val maxHaloPx = min(size.width, size.height) * 0.45f
+                val majorPx = ((userAccuracyEllipse?.majorRadiusPts ?: 0.0).toFloat() * screenPxPerPdfPt)
+                    .coerceIn(0f, maxHaloPx)
+                val minorPx = ((userAccuracyEllipse?.minorRadiusPts ?: 0.0).toFloat() * screenPxPerPdfPt)
+                    .coerceIn(0f, maxHaloPx)
+                val ellipseRot = userAccuracyEllipse?.rotationDegrees ?: 0f
 
                 val inViewport = screenPos.x in 0f..size.width && screenPos.y in 0f..size.height
                 if (inViewport) {
                     drawLiveGpsMarker(
                         center = screenPos,
-                        accuracyRadiusPx = accuracyPx,
+                        accuracyMajorPx = majorPx,
+                        accuracyMinorPx = minorPx,
+                        accuracyRotationDeg = ellipseRot,
                         headingOnMapDegrees = userHeadingOnMapDegrees,
                         isWithinPdfBounds = userPosition.isWithinBounds
                     )
@@ -424,25 +431,31 @@ private fun DrawScope.drawCalibrationPin(
 
 private fun DrawScope.drawLiveGpsMarker(
     center: Offset,
-    accuracyRadiusPx: Float,
+    accuracyMajorPx: Float,
+    accuracyMinorPx: Float,
+    accuracyRotationDeg: Float,
     headingOnMapDegrees: Float?,
     isWithinPdfBounds: Boolean
 ) {
     val dotColor = if (isWithinPdfBounds) GpsBlue else Color(0xFFE68A00)
 
-    // Translucent GPS accuracy circle
-    if (accuracyRadiusPx > 12.dp.toPx()) {
-        drawCircle(
-            color = dotColor.copy(alpha = 0.14f),
-            radius = accuracyRadiusPx,
-            center = center
-        )
-        drawCircle(
-            color = dotColor.copy(alpha = 0.35f),
-            radius = accuracyRadiusPx,
-            center = center,
-            style = Stroke(width = 1.2.dp.toPx())
-        )
+    // Translucent GPS accuracy ellipse (circle on top-down maps, foreshortened tilted ellipse on oblique maps)
+    if (accuracyMajorPx > 12.dp.toPx() && accuracyMinorPx > 4.dp.toPx()) {
+        val ovalTopLeft = Offset(center.x - accuracyMajorPx, center.y - accuracyMinorPx)
+        val ovalSize = Size(accuracyMajorPx * 2f, accuracyMinorPx * 2f)
+        rotate(degrees = accuracyRotationDeg, pivot = center) {
+            drawOval(
+                color = dotColor.copy(alpha = 0.14f),
+                topLeft = ovalTopLeft,
+                size = ovalSize
+            )
+            drawOval(
+                color = dotColor.copy(alpha = 0.35f),
+                topLeft = ovalTopLeft,
+                size = ovalSize,
+                style = Stroke(width = 1.2.dp.toPx())
+            )
+        }
     }
 
     // Directional heading cone (rotated clockwise from top-of-page)

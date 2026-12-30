@@ -12,6 +12,7 @@ import com.pdfmapgps.geo.LocalTangentProjection
 import com.pdfmapgps.geo.MapCalibrator
 import com.pdfmapgps.location.CompassTracker
 import com.pdfmapgps.location.LocationTracker
+import com.pdfmapgps.model.AccuracyEllipse
 import com.pdfmapgps.model.CalibrationPoint
 import com.pdfmapgps.model.GpsFix
 import com.pdfmapgps.model.LatLon
@@ -42,7 +43,7 @@ data class MapUiState(
     val calibrationResult: CalibrationResult = CalibrationResult.Uncalibrated,
     val distanceFromFirstAnchorMeters: Double? = null,
     val userMapPosition: NormalizedPoint? = null,
-    val userAccuracyPdfPts: Double? = null,
+    val userAccuracyEllipse: AccuracyEllipse? = null,
     val userHeadingOnMapDegrees: Float? = null,
     val isPickingCalibrationPoint: Boolean = false,
     val isFollowingGps: Boolean = false,
@@ -306,15 +307,15 @@ class MapViewModel(
             return state.copy(
                 distanceFromFirstAnchorMeters = distanceFromFirst,
                 userMapPosition = null,
-                userAccuracyPdfPts = null,
+                userAccuracyEllipse = null,
                 userHeadingOnMapDegrees = null
             )
         }
 
         val transform = cal.transform
         val normPos = transform.gpsToNormalized(fix.latitude, fix.longitude)
-        val accuracyPts = transform.metersToPdfPoints(
-            meters = fix.accuracyMeters.toDouble(),
+        val accuracyEllipse = transform.accuracyEllipsePdfPts(
+            accuracyMeters = fix.accuracyMeters.toDouble(),
             lat = fix.latitude,
             lon = fix.longitude
         )
@@ -336,7 +337,7 @@ class MapViewModel(
         return state.copy(
             distanceFromFirstAnchorMeters = null,
             userMapPosition = normPos,
-            userAccuracyPdfPts = accuracyPts,
+            userAccuracyEllipse = accuracyEllipse,
             userHeadingOnMapDegrees = heading,
             breadcrumbTrack = nextTrack
         )

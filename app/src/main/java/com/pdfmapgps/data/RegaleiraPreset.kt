@@ -11,7 +11,7 @@ import com.pdfmapgps.model.TransformMode
 object RegaleiraPreset {
     const val NAME = "Quinta da Regaleira (Sintra)"
     const val PDF_URL = "https://www.regaleira.pt/media/9247/regaleira_mapa2019.pdf"
-    val RECOMMENDED_MODE = TransformMode.RUBBER_SHEET
+    val RECOMMENDED_MODE = TransformMode.AFFINE
 
     /**
      * 8 well-distributed landmarks spanning perimeter + center of the estate.

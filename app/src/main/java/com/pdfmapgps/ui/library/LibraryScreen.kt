@@ -389,7 +389,7 @@ private fun ImportUrlDialog(
                             onCheckedChange = { useStarter = it }
                         )
                         Text(
-                            text = "Load 8 verified OSM landmarks (Rubber-Sheet)",
+                            text = "Load 8 verified OSM landmarks (Oblique Affine)",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

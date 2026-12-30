@@ -190,7 +190,7 @@ fun MapScreenContent(
                     viewportState = viewportState,
                     calibrationPoints = state.calibrationPoints,
                     userPosition = state.userMapPosition,
-                    userAccuracyPdfPts = state.userAccuracyPdfPts,
+                    userAccuracyEllipse = state.userAccuracyEllipse,
                     userHeadingOnMapDegrees = state.userHeadingOnMapDegrees,
                     breadcrumbTrack = state.breadcrumbTrack,
                     showBreadcrumbTrack = state.showBreadcrumbTrack,
