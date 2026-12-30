@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Folded map silhouette -->
+    <path
+        android:fillColor="#F4F1DE"
+        android:pathData="M28,34 L46,28 L62,34 L80,28 L80,74 L62,80 L46,74 L28,80 Z" />
+    <path
+        android:fillColor="#E0DCC5"
+        android:pathData="M46,28 L62,34 L62,80 L46,74 Z" />
+    <!-- GPS Pin -->
+    <path
+        android:fillColor="#E76F51"
+        android:pathData="M54,30 C46.8,30 41,35.8 41,43 C41,52.8 54,67 54,67 C54,67 67,52.8 67,43 C67,35.8 61.2,30 54,30 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,38 A5,5 0 1,0 54,48 A5,5 0 1,0 54,38 Z" />
+</vector>
