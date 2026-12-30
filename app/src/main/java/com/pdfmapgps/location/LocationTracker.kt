@@ -106,24 +106,37 @@ class LocationTracker(private val context: Context) {
     }
 
     /**
-     * Emits a smooth walking loop (~120m x 180m) around a reference origin so users can
-     * test multi-point calibration and live GPS following indoors or in an emulator.
+     * Emits a smooth walking loop so users can test calibration and live GPS following indoors
+     * or in an emulator. When the active map already has 2+ calibration landmarks, walks a scenic
+     * closed loop connecting those landmarks; otherwise walks a ~120m x 180m park loop.
      */
     fun simulatedWalkFlow(
+        waypointsLatLon: List<com.pdfmapgps.model.LatLon> = emptyList(),
         originLat: Double = SampleMapGenerator.DEMO_ORIGIN_LAT,
         originLon: Double = SampleMapGenerator.DEMO_ORIGIN_LON
     ): Flow<GpsFix> = flow {
-        val projection = LocalTangentProjection(originLat, originLon)
-        // Closed park loop in ENU meters (East, North)
-        val waypoints = listOf(
-            -60.0 to -90.0, // Trailhead South
-            -70.0 to -20.0, // West path
-            -45.0 to 40.0,  // Meadow
-            10.0 to 95.0,   // Ridge Lookout
-            75.0 to 45.0,   // East descent
-            55.0 to -30.0,  // Footbridge
-            0.0 to -75.0    // Picnic Shelter
-        )
+        val (projection, waypoints) = if (waypointsLatLon.size >= 2) {
+            val cLat = waypointsLatLon.map { it.latitude }.average()
+            val cLon = waypointsLatLon.map { it.longitude }.average()
+            val proj = LocalTangentProjection(cLat, cLon)
+            val enuPts = waypointsLatLon.map { ll ->
+                val enu = proj.toEnu(ll)
+                enu.eastMeters to enu.northMeters
+            }
+            proj to enuPts
+        } else {
+            val proj = LocalTangentProjection(originLat, originLon)
+            val defaultLoop = listOf(
+                -60.0 to -90.0, // Trailhead South
+                -70.0 to -20.0, // West path
+                -45.0 to 40.0,  // Meadow
+                10.0 to 95.0,   // Ridge Lookout
+                75.0 to 45.0,   // East descent
+                55.0 to -30.0,  // Footbridge
+                0.0 to -75.0    // Picnic Shelter
+            )
+            proj to defaultLoop
+        }
 
         var segmentIdx = 0
         var t = 0.0

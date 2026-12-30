@@ -24,6 +24,7 @@ import com.pdfmapgps.ui.theme.PdfMapGpsTheme
 class MainActivity : ComponentActivity() {
 
     private var pendingIncomingPdfUri by mutableStateOf<Uri?>(null)
+    private var pendingIncomingPdfUrl by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +56,16 @@ class MainActivity : ComponentActivity() {
                     val uri = pendingIncomingPdfUri ?: return@LaunchedEffect
                     pendingIncomingPdfUri = null
                     libraryViewModel.importPdf(uri) { doc ->
+                        activeMapId = doc.id
+                    }
+                }
+
+                // Automatically download PDF URLs shared via "Share -> PDF Map GPS"
+                LaunchedEffect(pendingIncomingPdfUrl) {
+                    val url = pendingIncomingPdfUrl ?: return@LaunchedEffect
+                    pendingIncomingPdfUrl = null
+                    activeMapId = null
+                    libraryViewModel.importPdfFromUrl(url, useStarterCalibrationIfAvailable = true) { doc ->
                         activeMapId = doc.id
                     }
                 }
@@ -96,9 +107,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun capturePdfIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
-            intent.data?.let { uri ->
-                pendingIncomingPdfUri = uri
+        when (intent?.action) {
+            Intent.ACTION_VIEW -> {
+                intent.data?.let { uri ->
+                    val scheme = uri.scheme?.lowercase()
+                    if (scheme == "http" || scheme == "https") {
+                        pendingIncomingPdfUrl = uri.toString()
+                    } else {
+                        pendingIncomingPdfUri = uri
+                    }
+                }
+            }
+            Intent.ACTION_SEND -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!sharedText.isNullOrBlank()) {
+                    val match = Regex("""https?://\S+""").find(sharedText)
+                    if (match != null) {
+                        pendingIncomingPdfUrl = match.value.trimEnd('.', ',', ')', ']')
+                    }
+                }
             }
         }
     }

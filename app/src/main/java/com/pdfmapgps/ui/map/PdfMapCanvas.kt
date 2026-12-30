@@ -36,10 +36,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.pdfmapgps.data.RenderedPdfPage
+import com.pdfmapgps.data.RenderedPdfTile
 import com.pdfmapgps.model.CalibrationPoint
 import com.pdfmapgps.model.NormalizedPoint
 import com.pdfmapgps.ui.theme.GpsBlue
 import com.pdfmapgps.ui.theme.Terracotta
+import kotlinx.coroutines.delay
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.min
@@ -196,13 +198,46 @@ fun PdfMapCanvas(
     isPickingCalibrationPoint: Boolean,
     isFollowingGps: Boolean,
     onUserPanInteraction: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    renderedTile: RenderedPdfTile? = null,
+    onRequestViewportTile: ((Double, Double, Double, Double) -> Unit)? = null,
+    onClearViewportTile: (() -> Unit)? = null
 ) {
     val imageBitmap = remember(renderedPage.bitmap) { renderedPage.bitmap.asImageBitmap() }
+    val tileImageBitmap = remember(renderedTile?.bitmap) { renderedTile?.bitmap?.asImageBitmap() }
     val bgColor = MaterialTheme.colorScheme.surfaceVariant
 
     LaunchedEffect(renderedPage.pageWidthPts, renderedPage.pageHeightPts) {
         viewportState.updatePageAspectRatio(renderedPage.pageWidthPts, renderedPage.pageHeightPts)
+    }
+
+    // Request a crisp high-DPI tile of the visible region when zoomed in
+    LaunchedEffect(
+        viewportState.zoom,
+        viewportState.pan,
+        viewportState.viewportSize,
+        renderedPage.pageIndex
+    ) {
+        if (onRequestViewportTile == null) return@LaunchedEffect
+        if (viewportState.zoom < 1.6f) {
+            onClearViewportTile?.invoke()
+            return@LaunchedEffect
+        }
+        delay(160L)
+        val vw = viewportState.viewportSize.width.toFloat()
+        val vh = viewportState.viewportSize.height.toFloat()
+        if (vw <= 0f || vh <= 0f) return@LaunchedEffect
+        val tl = viewportState.screenToNormalized(Offset(0f, 0f)) ?: return@LaunchedEffect
+        val br = viewportState.screenToNormalized(Offset(vw, vh)) ?: return@LaunchedEffect
+        // Add 15% overscan margin so subtle pans remain sharp
+        val padX = (br.x - tl.x) * 0.15
+        val padY = (br.y - tl.y) * 0.15
+        onRequestViewportTile(
+            (tl.x - padX).coerceIn(0.0, 1.0),
+            (tl.y - padY).coerceIn(0.0, 1.0),
+            (br.x + padX).coerceIn(0.0, 1.0),
+            (br.y + padY).coerceIn(0.0, 1.0)
+        )
     }
 
     // Auto-follow live GPS position when Follow Me is active
@@ -240,7 +275,6 @@ fun PdfMapCanvas(
                         viewportState.doubleTapZoomAt(tapOffset)
                     },
                     onTap = { tapOffset ->
-                        // In calibration pick mode, tapping directly on the PDF smoothly centers that spot under the crosshair
                         if (isPickingCalibrationPoint) {
                             val norm = viewportState.screenToNormalized(tapOffset)
                             if (norm != null) {
@@ -269,12 +303,29 @@ fun PdfMapCanvas(
                 size = Size(drawnW, drawnH)
             )
 
-            // Draw the rendered PDF page
+            // Draw the base rendered PDF page
             drawImage(
                 image = imageBitmap,
                 dstOffset = IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()),
                 dstSize = IntSize(drawnW.roundToInt().coerceAtLeast(1), drawnH.roundToInt().coerceAtLeast(1))
             )
+
+            // Overlay the razor-sharp zoomed viewport tile when available
+            if (renderedTile != null &&
+                tileImageBitmap != null &&
+                renderedTile.pageIndex == renderedPage.pageIndex &&
+                viewportState.zoom >= 1.5f
+            ) {
+                val tileTL = viewportState.normalizedToScreen(renderedTile.normLeft, renderedTile.normTop)
+                val tileBR = viewportState.normalizedToScreen(renderedTile.normRight, renderedTile.normBottom)
+                val tileW = (tileBR.x - tileTL.x).roundToInt().coerceAtLeast(1)
+                val tileH = (tileBR.y - tileTL.y).roundToInt().coerceAtLeast(1)
+                drawImage(
+                    image = tileImageBitmap,
+                    dstOffset = IntOffset(tileTL.x.roundToInt(), tileTL.y.roundToInt()),
+                    dstSize = IntSize(tileW, tileH)
+                )
+            }
 
             // Draw breadcrumb walking track
             if (showBreadcrumbTrack && breadcrumbTrack.size >= 2) {

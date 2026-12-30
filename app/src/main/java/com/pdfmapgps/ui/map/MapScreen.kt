@@ -141,7 +141,9 @@ fun MapScreen(
         onToggleFollowGps = viewModel::toggleFollowGps,
         onDisableFollowGps = viewModel::disableFollowGps,
         onSetCalibrationSheetVisible = viewModel::setCalibrationSheetVisible,
-        onClearSnackbar = viewModel::clearSnackbar
+        onClearSnackbar = viewModel::clearSnackbar,
+        onRequestViewportTile = viewModel::requestViewportTile,
+        onClearViewportTile = viewModel::clearViewportTile
     )
 }
 
@@ -164,6 +166,8 @@ fun MapScreenContent(
     onDisableFollowGps: () -> Unit = {},
     onSetCalibrationSheetVisible: (Boolean) -> Unit = {},
     onClearSnackbar: () -> Unit = {},
+    onRequestViewportTile: ((Double, Double, Double, Double) -> Unit)? = null,
+    onClearViewportTile: (() -> Unit)? = null,
     viewportState: PdfViewportState = rememberPdfViewportState()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -193,6 +197,9 @@ fun MapScreenContent(
                     isPickingCalibrationPoint = state.isPickingCalibrationPoint,
                     isFollowingGps = state.isFollowingGps,
                     onUserPanInteraction = onDisableFollowGps,
+                    renderedTile = state.renderedTile,
+                    onRequestViewportTile = onRequestViewportTile,
+                    onClearViewportTile = onClearViewportTile,
                     modifier = Modifier.fillMaxSize()
                 )
             }

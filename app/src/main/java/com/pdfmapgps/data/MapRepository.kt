@@ -108,6 +108,138 @@ class MapRepository(private val context: Context) {
     }
 
     /**
+     * Downloads a PDF directly from an HTTP(S) URL into app-private storage with streaming
+     * progress reporting, redirect handling, and PDF validation.
+     */
+    suspend fun importPdfFromUrl(
+        urlString: String,
+        customName: String? = null,
+        initialPoints: List<CalibrationPoint> = emptyList(),
+        initialMode: TransformMode = TransformMode.SIMILARITY,
+        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): Result<PdfMapDocument> = withContext(Dispatchers.IO) {
+        runCatching {
+            val trimmedUrl = urlString.trim()
+            require(
+                trimmedUrl.startsWith("https://", ignoreCase = true) ||
+                    trimmedUrl.startsWith("http://", ignoreCase = true)
+            ) {
+                "Please enter a valid http:// or https:// PDF URL"
+            }
+
+            val id = UUID.randomUUID().toString()
+            val fileName = "$id.pdf"
+            val destFile = pdfFileFor(fileName)
+
+            try {
+                var currentUrl = trimmedUrl
+                var redirects = 0
+                var connection: java.net.HttpURLConnection? = null
+
+                while (redirects < 6) {
+                    val conn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 25_000
+                        readTimeout = 60_000
+                        setRequestProperty("User-Agent", "Mozilla/5.0 (Android; PdfMapGps/1.0)")
+                        setRequestProperty("Accept", "application/pdf,*/*")
+                    }
+                    val code = conn.responseCode
+                    if (code in 300..399) {
+                        val location = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        if (location.isNullOrBlank()) error("Redirect without Location header")
+                        currentUrl = java.net.URL(java.net.URL(currentUrl), location).toString()
+                        redirects++
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        conn.disconnect()
+                        error("Server returned HTTP $code")
+                    }
+                    connection = conn
+                    break
+                }
+
+                val activeConn = connection ?: error("Too many redirects while downloading PDF")
+                try {
+                    val totalBytes = activeConn.contentLengthLong
+                    var bytesRead = 0L
+                    var headerChecked = false
+
+                    activeConn.inputStream.use { input ->
+                        destFile.outputStream().use { output ->
+                            val buffer = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                if (!headerChecked) {
+                                    headerChecked = true
+                                    val prefix = String(buffer, 0, minOf(read, 16), Charsets.US_ASCII)
+                                    if (!prefix.contains("%PDF-")) {
+                                        error("Downloaded URL is not a PDF file")
+                                    }
+                                }
+                                output.write(buffer, 0, read)
+                                bytesRead += read
+                                onProgress(bytesRead, totalBytes)
+                            }
+                        }
+                    }
+                } finally {
+                    activeConn.disconnect()
+                }
+
+                val pageCount = try {
+                    PdfPageRenderer.getPageCount(destFile)
+                } catch (e: Exception) {
+                    throw IllegalArgumentException("Downloaded file could not be opened as a PDF", e)
+                }
+
+                if (pageCount <= 0) error("Downloaded PDF has no pages")
+
+                val derivedName = customName?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: Uri.parse(trimmedUrl).lastPathSegment
+                        ?.substringAfterLast('/')
+                        ?.removeSuffix(".pdf")
+                        ?.removeSuffix(".PDF")
+                        ?.replace('_', ' ')
+                        ?.replace('-', ' ')
+                        ?.takeIf { it.isNotBlank() }
+                    ?: "Downloaded PDF Map"
+
+                val initialCal = if (initialPoints.isNotEmpty()) {
+                    mapOf(
+                        0 to PageCalibration(
+                            pageIndex = 0,
+                            points = initialPoints,
+                            transformMode = initialMode
+                        )
+                    )
+                } else {
+                    emptyMap()
+                }
+
+                val doc = PdfMapDocument(
+                    id = id,
+                    name = derivedName,
+                    fileName = fileName,
+                    pageCount = pageCount,
+                    lastOpenedPage = 0,
+                    createdAtMillis = System.currentTimeMillis(),
+                    pageCalibrations = initialCal
+                )
+
+                mutateCatalog { current -> listOf(doc) + current }
+                doc
+            } catch (e: Exception) {
+                destFile.delete()
+                throw e
+            }
+        }
+    }
+
+    /**
      * Generates and adds the built-in Cedar Creek Park sample PDF map.
      */
     suspend fun createSampleMap(): Result<PdfMapDocument> = withContext(Dispatchers.IO) {

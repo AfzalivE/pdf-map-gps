@@ -168,6 +168,53 @@ class MapCalibratorTest {
         )
     }
 
+    @Test
+    fun solvesRubberSheetTpsOnRealQuintaDaRegaleiraMapWithHeldOutLandmarks() {
+        val regW = 601.44
+        val regH = 850.32
+        val starter = com.pdfmapgps.data.RegaleiraPreset.starterCalibrationPoints()
+
+        val simRes = MapCalibrator.solve(starter, regW, regH, TransformMode.SIMILARITY)
+        val tpsRes = MapCalibrator.solve(starter, regW, regH, TransformMode.RUBBER_SHEET)
+
+        assertTrue(simRes is CalibrationResult.Solved)
+        assertTrue(tpsRes is CalibrationResult.Solved)
+        val sim = (simRes as CalibrationResult.Solved).transform
+        val tps = (tpsRes as CalibrationResult.Solved).transform
+
+        assertEquals(TransformMode.RUBBER_SHEET, tps.effectiveMode)
+        // Printed compass rose on regaleira_mapa2019.pdf points ~150 deg CW (down-right)
+        assertTrue(
+            "Expected North rotation ~150 deg CW, got ${tps.northRotationDegrees}",
+            angularError(tps.northRotationDegrees, 150.0) < 12.0
+        )
+        // Rubber-Sheet should achieve lower control-point RMSE than rigid similarity
+        assertTrue(
+            "Expected TPS RMSE (${tps.rmseMeters}m) < Similarity RMSE (${sim.rmseMeters}m)",
+            tps.rmseMeters < sim.rmseMeters
+        )
+        assertTrue("Expected TPS RMSE < 2.0m, got ${tps.rmseMeters}", tps.rmseMeters < 2.0)
+
+        // Check unseen held-out landmarks (Capela, Portal dos Guardiães, Lago da Cascata)
+        val capelaMapped = tps.gpsToNormalized(38.795822, -9.396192)
+        assertEquals(0.560, capelaMapped.x, 0.04)
+        assertEquals(0.695, capelaMapped.y, 0.04)
+
+        val portalMapped = tps.gpsToNormalized(38.794751, -9.396783)
+        assertEquals(0.505, portalMapped.x, 0.04)
+        assertEquals(0.310, portalMapped.y, 0.04)
+
+        val lagoMapped = tps.gpsToNormalized(38.794823, -9.396226)
+        assertEquals(0.355, lagoMapped.x, 0.04)
+        assertEquals(0.395, lagoMapped.y, 0.04)
+
+        // Verify Gauss-Newton inverse normalizedToGps round-trip on TPS surface
+        val inv = tps.normalizedToGps(portalMapped.x, portalMapped.y)
+        assertNotNull(inv)
+        assertEquals(38.794751, inv!!.latitude, 1e-5)
+        assertEquals(-9.396783, inv.longitude, 1e-5)
+    }
+
     private fun angularError(actual: Double, expected: Double): Double {
         var diff = (actual - expected) % 360.0
         if (diff > 180.0) diff -= 360.0

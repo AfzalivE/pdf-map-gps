@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.pdfmapgps.data.MapRepository
 import com.pdfmapgps.data.PdfPageRenderer
 import com.pdfmapgps.data.RenderedPdfPage
+import com.pdfmapgps.data.RenderedPdfTile
 import com.pdfmapgps.geo.CalibrationResult
 import com.pdfmapgps.geo.LocalTangentProjection
 import com.pdfmapgps.geo.MapCalibrator
@@ -13,6 +14,7 @@ import com.pdfmapgps.location.CompassTracker
 import com.pdfmapgps.location.LocationTracker
 import com.pdfmapgps.model.CalibrationPoint
 import com.pdfmapgps.model.GpsFix
+import com.pdfmapgps.model.LatLon
 import com.pdfmapgps.model.NormalizedPoint
 import com.pdfmapgps.model.PdfMapDocument
 import com.pdfmapgps.model.TransformMode
@@ -28,6 +30,7 @@ data class MapUiState(
     val document: PdfMapDocument? = null,
     val currentPageIndex: Int = 0,
     val renderedPage: RenderedPdfPage? = null,
+    val renderedTile: RenderedPdfTile? = null,
     val isLoadingPage: Boolean = true,
     val errorMessage: String? = null,
     val hasLocationPermission: Boolean = false,
@@ -61,6 +64,7 @@ class MapViewModel(
 
     private var locationJob: Job? = null
     private var compassJob: Job? = null
+    private var tileJob: Job? = null
     private var lastLoadedPageIndex: Int = -1
 
     init {
@@ -104,11 +108,19 @@ class MapViewModel(
 
     private fun loadPage(doc: PdfMapDocument, pageIndex: Int) {
         lastLoadedPageIndex = pageIndex
+        tileJob?.cancel()
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingPage = true, errorMessage = null, breadcrumbTrack = emptyList()) }
+            _uiState.update {
+                it.copy(
+                    isLoadingPage = true,
+                    renderedTile = null,
+                    errorMessage = null,
+                    breadcrumbTrack = emptyList()
+                )
+            }
             runCatching {
                 val file = repository.pdfFileFor(doc)
-                PdfPageRenderer.renderPage(pdfFile = file, pageIndex = pageIndex, maxDimensionPx = 2400)
+                PdfPageRenderer.renderPage(pdfFile = file, pageIndex = pageIndex, maxDimensionPx = 2200)
             }.onSuccess { rendered ->
                 _uiState.update { state ->
                     state.copy(
@@ -127,6 +139,44 @@ class MapViewModel(
                     )
                 }
             }
+        }
+    }
+
+    fun requestViewportTile(
+        normLeft: Double,
+        normTop: Double,
+        normRight: Double,
+        normBottom: Double
+    ) {
+        val state = _uiState.value
+        val doc = state.document ?: return
+        val pageIndex = state.currentPageIndex
+        tileJob?.cancel()
+        tileJob = viewModelScope.launch {
+            runCatching {
+                val file = repository.pdfFileFor(doc)
+                if (!file.exists()) return@runCatching null
+                PdfPageRenderer.renderViewportTile(
+                    pdfFile = file,
+                    pageIndex = pageIndex,
+                    normLeft = normLeft,
+                    normTop = normTop,
+                    normRight = normRight,
+                    normBottom = normBottom,
+                    maxTileDimPx = 1800
+                )
+            }.onSuccess { tile ->
+                if (tile != null && _uiState.value.currentPageIndex == tile.pageIndex) {
+                    _uiState.update { it.copy(renderedTile = tile) }
+                }
+            }
+        }
+    }
+
+    fun clearViewportTile() {
+        tileJob?.cancel()
+        if (_uiState.value.renderedTile != null) {
+            _uiState.update { it.copy(renderedTile = null) }
         }
     }
 
@@ -162,7 +212,7 @@ class MapViewModel(
                 isSimulatedGps = next,
                 breadcrumbTrack = emptyList(),
                 snackbarMessage = if (next) {
-                    "Demo Walk GPS enabled — walk along the map to test calibration"
+                    "Demo Walk GPS enabled — walking along the map"
                 } else {
                     "Switched back to live device GPS"
                 }
@@ -178,7 +228,8 @@ class MapViewModel(
 
         locationJob = viewModelScope.launch {
             val flow = if (state.isSimulatedGps) {
-                locationTracker.simulatedWalkFlow()
+                val waypoints = state.calibrationPoints.map { LatLon(it.latitude, it.longitude) }
+                locationTracker.simulatedWalkFlow(waypointsLatLon = waypoints)
             } else {
                 locationTracker.liveLocationFlow()
             }
@@ -262,7 +313,11 @@ class MapViewModel(
 
         val transform = cal.transform
         val normPos = transform.gpsToNormalized(fix.latitude, fix.longitude)
-        val accuracyPts = transform.metersToPdfPoints(fix.accuracyMeters.toDouble())
+        val accuracyPts = transform.metersToPdfPoints(
+            meters = fix.accuracyMeters.toDouble(),
+            lat = fix.latitude,
+            lon = fix.longitude
+        )
         val heading = computeHeadingOnMap(cal, state.compassAzimuthDegrees, fix)
 
         val nextTrack = if (appendBreadcrumb && normPos.isWithinBounds) {
@@ -293,7 +348,6 @@ class MapViewModel(
         gpsFix: GpsFix?
     ): Float? {
         if (calibration !is CalibrationResult.Solved) return null
-        // Prefer simulated/moving GPS bearing if moving quickly, otherwise compass azimuth
         val trueBearing = when {
             gpsFix?.isSimulated == true && gpsFix.bearingDegrees != null -> gpsFix.bearingDegrees
             (gpsFix?.speedMetersPerSecond ?: 0f) > 1.2f && gpsFix?.bearingDegrees != null -> gpsFix.bearingDegrees
@@ -301,7 +355,11 @@ class MapViewModel(
             else -> gpsFix?.bearingDegrees
         } ?: return null
 
-        return calibration.transform.trueBearingToMapAngleDegrees(trueBearing)
+        return calibration.transform.trueBearingToMapAngleDegrees(
+            trueBearingDegrees = trueBearing,
+            lat = gpsFix?.latitude,
+            lon = gpsFix?.longitude
+        )
     }
 
     fun startPickingCalibrationPoint() {

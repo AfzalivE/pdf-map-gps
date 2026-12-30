@@ -47,7 +47,10 @@ enum class TransformMode {
     SIMILARITY,
 
     /** Full 6-DOF affine transform (3+ non-collinear points). Handles slight scan skew. */
-    AFFINE
+    AFFINE,
+
+    /** Regularized Thin-Plate Spline warp (4+ points). Ideal for illustrated/bird's-eye tourist maps. */
+    RUBBER_SHEET
 }
 
 /**

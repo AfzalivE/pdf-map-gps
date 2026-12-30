@@ -21,17 +21,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,6 +43,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,7 +63,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pdfmapgps.data.RegaleiraPreset
 import com.pdfmapgps.model.PdfMapDocument
 import com.pdfmapgps.ui.theme.ForestGreen
 import com.pdfmapgps.ui.theme.WarningAmber
@@ -81,6 +86,9 @@ fun LibraryScreen(
     LibraryScreenContent(
         state = state,
         onRequestImportPdf = onRequestImportPdf,
+        onImportFromUrl = { url, useStarter ->
+            viewModel.importPdfFromUrl(url, useStarter) { doc -> onOpenMap(doc.id) }
+        },
         onCreateSampleMap = { viewModel.createSampleMap { doc -> onOpenMap(doc.id) } },
         onOpenMap = onOpenMap,
         onRenameMap = viewModel::renameMap,
@@ -94,6 +102,7 @@ fun LibraryScreen(
 fun LibraryScreenContent(
     state: LibraryUiState,
     onRequestImportPdf: () -> Unit,
+    onImportFromUrl: (String, Boolean) -> Unit = { _, _ -> },
     onCreateSampleMap: () -> Unit,
     onOpenMap: (String) -> Unit,
     onRenameMap: (String, String) -> Unit,
@@ -104,6 +113,7 @@ fun LibraryScreenContent(
 
     var renameTarget by remember { mutableStateOf<PdfMapDocument?>(null) }
     var deleteTarget by remember { mutableStateOf<PdfMapDocument?>(null) }
+    var showUrlDialog by remember { mutableStateOf(false) }
     var topMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.message) {
@@ -130,6 +140,9 @@ fun LibraryScreenContent(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showUrlDialog = true }) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = "Import PDF from URL")
+                    }
                     Box {
                         IconButton(onClick = { topMenuExpanded = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "More options")
@@ -138,6 +151,26 @@ fun LibraryScreenContent(
                             expanded = topMenuExpanded,
                             onDismissRequest = { topMenuExpanded = false }
                         ) {
+                            DropdownMenuItem(
+                                text = { Text("Import PDF from URL") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Link, contentDescription = null)
+                                },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    showUrlDialog = true
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Quinta da Regaleira (Download Map)") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.CloudDownload, contentDescription = null)
+                                },
+                                onClick = {
+                                    topMenuExpanded = false
+                                    onImportFromUrl(RegaleiraPreset.PDF_URL, true)
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Add Sample Park Map") },
                                 leadingIcon = {
@@ -172,6 +205,7 @@ fun LibraryScreenContent(
             if (state.maps.isEmpty() && !state.isBusy) {
                 EmptyLibraryView(
                     onImportPdf = onRequestImportPdf,
+                    onImportFromUrl = { showUrlDialog = true },
                     onCreateSample = onCreateSampleMap
                 )
             } else {
@@ -199,15 +233,51 @@ fun LibraryScreenContent(
 
             if (state.isBusy) {
                 Surface(
-                    color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f),
+                    color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.35f),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                val progress = state.downloadProgress
+                                if (progress != null) {
+                                    LinearProgressIndicator(
+                                        progress = { progress },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    CircularProgressIndicator()
+                                }
+                                Text(
+                                    text = state.downloadStatus ?: "Working…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showUrlDialog) {
+        ImportUrlDialog(
+            onDismiss = { showUrlDialog = false },
+            onConfirm = { url, useStarter ->
+                showUrlDialog = false
+                onImportFromUrl(url, useStarter)
+            }
+        )
     }
 
     renameTarget?.let { doc ->
@@ -270,8 +340,83 @@ fun LibraryScreenContent(
 }
 
 @Composable
+private fun ImportUrlDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (url: String, useStarterCalibration: Boolean) -> Unit
+) {
+    var url by remember { mutableStateOf("") }
+    var useStarter by remember { mutableStateOf(true) }
+    val isRegaleira = RegaleiraPreset.matchesUrl(url)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import PDF from URL") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Paste a direct link to any 2D PDF map. The PDF will be saved offline on your device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("PDF URL") },
+                    placeholder = { Text("https://example.com/map.pdf") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AssistChip(
+                    onClick = { url = RegaleiraPreset.PDF_URL },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Map,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Quinta da Regaleira (2019 PDF)") }
+                )
+                if (isRegaleira) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { useStarter = !useStarter }
+                    ) {
+                        Checkbox(
+                            checked = useStarter,
+                            onCheckedChange = { useStarter = it }
+                        )
+                        Text(
+                            text = "Load 8 verified OSM landmarks (Rubber-Sheet)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(url.trim(), useStarter) },
+                enabled = url.trim().startsWith("http://", ignoreCase = true) ||
+                    url.trim().startsWith("https://", ignoreCase = true)
+            ) {
+                Text("Download")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
 private fun EmptyLibraryView(
     onImportPdf: () -> Unit,
+    onImportFromUrl: () -> Unit,
     onCreateSample: () -> Unit
 ) {
     Column(
@@ -304,7 +449,7 @@ private fun EmptyLibraryView(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Import a trail, park, campus, or site PDF map. Tap \"I am here\" at 2 or more locations as you move to lock scale and north orientation—then let GPS follow you live on the page.",
+            text = "Import a trail, park, campus, or visitor PDF map from your device or a URL. Tap \"I am here\" at 2+ spots to calibrate scale and orientation—or use Rubber-Sheet mode for illustrated maps.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -316,10 +461,19 @@ private fun EmptyLibraryView(
         ) {
             Icon(Icons.Default.PictureAsPdf, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Import PDF Map")
+            Text("Import PDF from Device")
         }
         Spacer(Modifier.height(10.dp))
         OutlinedButton(
+            onClick = onImportFromUrl,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.CloudDownload, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Import PDF from URL")
+        }
+        Spacer(Modifier.height(10.dp))
+        TextButton(
             onClick = onCreateSample,
             modifier = Modifier.fillMaxWidth()
         ) {

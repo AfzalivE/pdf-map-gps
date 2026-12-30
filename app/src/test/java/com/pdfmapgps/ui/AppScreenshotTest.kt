@@ -305,4 +305,86 @@ class AppScreenshotTest {
             }
         }
     }
+
+    @Test
+    fun capture05_RegaleiraLiveGps() {
+        val regaleiraPngPath = System.getProperty("regaleiraPagePng")
+            ?: "/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/8d2399f0-c1e6-4543-99be-31a49a900168/scratch/regaleira_page-1.png"
+        val pngFile = File(regaleiraPngPath)
+        if (!pngFile.exists()) return
+
+        val bmp = android.graphics.BitmapFactory.decodeFile(pngFile.absolutePath) ?: return
+        val page = RenderedPdfPage(
+            bitmap = bmp,
+            pageIndex = 0,
+            pageCount = 1,
+            pageWidthPts = 601,
+            pageHeightPts = 850
+        )
+        val points = com.pdfmapgps.data.RegaleiraPreset.starterCalibrationPoints()
+        val doc = PdfMapDocument(
+            id = "regaleira",
+            name = com.pdfmapgps.data.RegaleiraPreset.NAME,
+            fileName = "regaleira.pdf",
+            pageCount = 1,
+            pageCalibrations = mapOf(
+                0 to PageCalibration(0, points, TransformMode.RUBBER_SHEET)
+            )
+        )
+        val calResult = MapCalibrator.solve(
+            points = points,
+            pageWidthPts = 601.44,
+            pageHeightPts = 850.32,
+            requestedMode = TransformMode.RUBBER_SHEET
+        ) as CalibrationResult.Solved
+
+        // Real GPS walk through Quinta da Regaleira: Entrada -> Palácio -> Capela -> Torre -> Lago da Cascata -> Portal dos Guardiães
+        val walkCoords = listOf(
+            38.795895 to -9.397324, // Entrada
+            38.796102 to -9.396600, // Casa da Renascença
+            38.796328 to -9.396103, // Palácio
+            38.795822 to -9.396192, // Capela
+            38.795605 to -9.396243, // Estufa
+            38.795371 to -9.395940, // Torre da Regaleira
+            38.794823 to -9.396226, // Lago da Cascata
+            38.794751 to -9.396783  // Portal dos Guardiães (heading toward Poço Iniciático)
+        )
+        val trail = walkCoords.map { (lat, lon) -> calResult.transform.gpsToNormalized(lat, lon) }
+        val currentLat = 38.794751
+        val currentLon = -9.396783
+        val headingToPocoTrue = LocalTangentProjection.bearingDegrees(
+            currentLat, currentLon,
+            38.794534, -9.396905
+        ).toFloat()
+
+        saveScreenshot("05_regaleira_live_gps.png") {
+            MapScreenContent(
+                state = MapUiState(
+                    document = doc,
+                    renderedPage = page,
+                    isLoadingPage = false,
+                    hasLocationPermission = true,
+                    currentGps = GpsFix(
+                        latitude = currentLat,
+                        longitude = currentLon,
+                        accuracyMeters = 6.0f,
+                        bearingDegrees = headingToPocoTrue
+                    ),
+                    calibrationPoints = points,
+                    transformMode = TransformMode.RUBBER_SHEET,
+                    calibrationResult = calResult,
+                    userMapPosition = trail.last(),
+                    userAccuracyPdfPts = calResult.transform.metersToPdfPoints(8.0, currentLat, currentLon),
+                    userHeadingOnMapDegrees = calResult.transform.trueBearingToMapAngleDegrees(
+                        headingToPocoTrue,
+                        currentLat,
+                        currentLon
+                    ),
+                    isFollowingGps = false,
+                    showBreadcrumbTrack = true,
+                    breadcrumbTrack = trail
+                )
+            )
+        }
+    }
 }

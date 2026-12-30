@@ -121,17 +121,27 @@ fun CalibrationSheetContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     FilterChip(
                         selected = transformMode == TransformMode.SIMILARITY,
                         onClick = { onSelectTransformMode(TransformMode.SIMILARITY) },
-                        label = { Text("Similarity (Rigid)") }
+                        label = { Text("Similarity") }
                     )
                     FilterChip(
                         selected = transformMode == TransformMode.AFFINE,
                         onClick = { onSelectTransformMode(TransformMode.AFFINE) },
-                        label = { Text("Affine (Skew-tolerant)") }
+                        label = { Text("Affine") }
                     )
+                    if (points.size >= 4) {
+                        FilterChip(
+                            selected = transformMode == TransformMode.RUBBER_SHEET,
+                            onClick = { onSelectTransformMode(TransformMode.RUBBER_SHEET) },
+                            label = { Text("Rubber-Sheet") }
+                        )
+                    }
                 }
             }
 
@@ -189,9 +199,14 @@ private fun CalibrationSummaryCard(calibrationResult: CalibrationResult) {
             } else {
                 "Exact 2-pt fit (add 3rd to verify)"
             }
+            val modeLabel = when (t.effectiveMode) {
+                TransformMode.SIMILARITY -> "Similarity"
+                TransformMode.AFFINE -> "Affine"
+                TransformMode.RUBBER_SHEET -> "Rubber-Sheet"
+            }
             Triple(
                 ForestGreen.copy(alpha = 0.12f),
-                "Calibrated (${t.effectiveMode.name.lowercase().replaceFirstChar { it.uppercase() }})",
+                "Calibrated ($modeLabel)",
                 "Scale $scaleLabel  •  North $northLabel  •  $errLabel"
             )
         }
